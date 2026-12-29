@@ -277,3 +277,10 @@ test("longestCommonPrefix", () => {
   expect(longestCommonPrefix(null)).toBe(0);
   expect(longestCommonPrefix([])).toBe(0);
 });
+
+test("uncovered branches count, but only where there are branches", async () => {
+  const path = "./src/fixtures/test-uncovered-branches.xml";
+  const [report] = await processCoverage(path);
+  expect(report.total).toBe(40);
+  expect(report.files.map((f) => f.total)).toEqual([40, 80]);
+});

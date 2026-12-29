@@ -1051,3 +1051,71 @@ test("markdownReport neutralises a malicious report", async () => {
   );
   expect(output).not.toContain("click me");
 });
+
+async function runPushAction(inputs) {
+  const { action } = await import("./action.js");
+  const defaults = {
+    PATH: "./src/fixtures/test-branch.xml",
+    PULL_REQUEST_NUMBER: "",
+    MINIMUM_COVERAGE: "75",
+    FAIL_BELOW_THRESHOLD: "true",
+    ONLY_CHANGED_FILES: "false",
+    REPORT_NAME: "Some Report",
+    CHECK_NAME: "",
+  };
+  for (const [name, value] of Object.entries({ ...defaults, ...inputs })) {
+    process.env[`INPUT_${name}`] = value;
+  }
+  let check;
+  apiMock
+    .intercept({ method: "POST", path: `/repos/${owner}/${repo}/check-runs` })
+    .reply(200, ({ body }) => {
+      check = JSON.parse(body);
+      return {};
+    });
+  await action({ after: "deadbeef" });
+  return check;
+}
+
+test("check_name names the check, falling back to report_name", async () => {
+  expect((await runPushAction({})).name).toBe("Some Report");
+  expect((await runPushAction({ CHECK_NAME: "my-check" })).name).toBe(
+    "my-check",
+  );
+});
+
+test("only_changed_files shows every file when there is no pull request", async () => {
+  const check = await runPushAction({ ONLY_CHANGED_FILES: "true" });
+  expect(check.output.summary).toContain("search/LinearSearch.java");
+});
+
+test("markdownReport lists each report's files only under that report", async () => {
+  const { markdownReport } = await import("./action.js");
+  const file = { ...dummyReport.files[0] };
+  const output = markdownReport(
+    ["a", "b"].map((name) => ({
+      ...dummyReport,
+      folder: name,
+      files: [{ ...file, filename: `only-${name}.js` }],
+    })),
+    "deadbeef",
+  );
+  const [, a, b] = output.split("<strong>");
+  expect(a).toContain("only-a.js");
+  expect(a).not.toContain("only-b.js");
+  expect(b).toContain("only-b.js");
+  expect(b).not.toContain("only-a.js");
+});
+
+test("markdownReport shortens reports that exceed GitHub's limit", async () => {
+  const { markdownReport } = await import("./action.js");
+  const files = Array.from({ length: 5000 }, (_, i) => ({
+    ...dummyReport.files[0],
+    filename: `src/some/folder/file${i}.js`,
+  }));
+  const output = markdownReport([{ ...dummyReport, files }], "deadbeef");
+  expect(output.length).toBeLessThan(65000);
+  const shown = output.match(/file\d+\.js/g).length;
+  expect(output).toContain(`_${5000 - shown} more file(s) not shown`);
+  expect(output).toContain("Minimum allowed coverage");
+});

@@ -1,6 +1,6 @@
 # Cobertura action
 
-![](https://github.com/5monkeys/cobertura-action/workflows/Test/badge.svg)
+![](https://github.com/Kapiche/cobertura-action/actions/workflows/main.yml/badge.svg)
 
 GitHub Action which parse a [XML cobertura report](http://cobertura.github.io/cobertura/) and display the metrics in a GitHub Pull Request.
 
@@ -109,17 +109,27 @@ Leave unset if your coverage XML already uses repo-relative paths. See the
 
 ### `only_changed_files`
 
-Only show coverage for changed files.
+Only show coverage for changed files. When there is no pull request, all files are shown.
 
 ### `report_name`
 
 Use a unique name for the report and comment.
+
+### `check_name`
+
+Use a unique name for the commit check. Falls back to [`report_name`](#report_name) if unset.
 
 ### `pull_request_number` **Optional**
 
 Pull request number associated with the report. This property should be used when workflow trigger is different than `pull_request`.
 
 If no pull request can determine the action will skip adding the comment.
+
+## How coverage is calculated
+
+Coverage is the average of the line rate and the branch rate. If the report has no
+branches, only the line rate is used. Reports too long for a GitHub comment are
+shortened; the totals still cover every file.
 
 ## Example usage
 
@@ -133,7 +143,7 @@ jobs:
   coverage:
     runs-on: ubuntu-latest
     steps:
-      - uses: 5monkeys/cobertura-action@master
+      - uses: Kapiche/cobertura-action@v21.0
         with:
           path: src/test.xml
           minimum_coverage: 75
@@ -156,7 +166,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: Kapiche/cobertura-action@v19
+      - uses: Kapiche/cobertura-action@v21.0
         with:
           path: frontend/coverage/cobertura-coverage.xml
           source_dir: frontend
@@ -171,7 +181,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: Kapiche/cobertura-action@v19
+      - uses: Kapiche/cobertura-action@v21.0
         with:
           path: backend/coverage.xml
           source_dir: backend

@@ -24,7 +24,7 @@ async function readCoverageFromFile(path, options) {
     .filter(Boolean)
     .map((klass) => {
       return {
-        ...calculateRates(klass),
+        ...calculateRates(klass, hasBranches(klass)),
         filename: klass["filename"],
         name: klass["name"],
         missing: missingLines(klass),
@@ -32,7 +32,12 @@ async function readCoverageFromFile(path, options) {
     })
     .filter((file) => options.skipCovered === false || file.total < 100);
   return {
-    ...calculateRates(coverage),
+    ...calculateRates(
+      coverage,
+      "branches-valid" in coverage
+        ? parseInt(coverage["branches-valid"]) > 0
+        : classes.filter(Boolean).some(hasBranches),
+    ),
     files,
   };
 }
@@ -100,17 +105,27 @@ function processPackage(packageObj) {
  * returns coverage rates
  *
  * @param element: object
+ * @param branchesMeasured: boolean whether the element has any branches
  * @returns {{total: number, line: number, branch: number}}
  */
-function calculateRates(element) {
+function calculateRates(element, branchesMeasured) {
   const line = parseFloat(element["line-rate"]) * 100;
   const branch = parseFloat(element["branch-rate"]) * 100;
-  const total = line && branch ? (line + branch) / 2 : line;
+  // Tools that don't measure branches also report a branch-rate of 0, so a zero
+  // only counts against the total when there are branches to cover.
+  const total =
+    line && (branch || (branch === 0 && branchesMeasured))
+      ? (line + branch) / 2
+      : line;
   return {
     total,
     line,
     branch,
   };
+}
+
+function hasBranches(klass) {
+  return getLines(klass).some((line) => line.branch === "true");
 }
 
 function getLines(klass) {
