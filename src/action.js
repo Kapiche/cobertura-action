@@ -252,7 +252,9 @@ export function markdownReport(reports, commit, options) {
       const fileLines = Math.floor(file.line);
       const fileBranch = Math.floor(file.branch);
       const row = formatRow([
-        escapeMarkdown(showClassNames ? file.name : file.filename),
+        escapeMarkdown(
+          String((showClassNames ? file.name : file.filename) || "unknown"),
+        ),
         `\`${fileTotal}%\``,
         showLine ? `\`${fileLines}%\`` : undefined,
         showBranch ? `\`${fileBranch}%\`` : undefined,

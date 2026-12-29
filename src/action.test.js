@@ -1119,3 +1119,10 @@ test("markdownReport shortens reports that exceed GitHub's limit", async () => {
   expect(output).toContain(`_${5000 - shown} more file(s) not shown`);
   expect(output).toContain("Minimum allowed coverage");
 });
+
+test("markdownReport labels files that have no name", async () => {
+  const { markdownReport } = await import("./action.js");
+  const files = [{ ...dummyReport.files[0], filename: undefined }];
+  const output = markdownReport([{ ...dummyReport, files }], "deadbeef");
+  expect(output).toContain("| unknown | `80%` | :x: |");
+});
