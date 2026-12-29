@@ -20,11 +20,14 @@ jobs:
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    # The action runs on Node 24. Node 26 is an early warning, so its failure must
+    # not fail the workflow: coverage.yml only reports on successful runs.
+    continue-on-error: ${{ matrix.node-version != '24.x' }}
     strategy:
       fail-fast: false
       max-parallel: 4
       matrix:
-        node-version: ['24.x']
+        node-version: ['24.x', '26.x']
 
     steps:
       - name: Harden Runner
@@ -60,7 +63,9 @@ jobs:
             exit 1
           fi
 
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+      # Artifact names must be unique within a run.
+      - if: ${{ matrix.node-version == '24.x' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: coverage
           path: coverage/cobertura-coverage.xml
