@@ -69,9 +69,9 @@ inputs:
     required: false
     default: 'Coverage Report'
   check_name:
-    description: 'Use a unique name for the commit check name.'
+    description: 'Use a unique name for the commit check name. Falls back to report_name if unset.'
     required: false
-    default: 'coverage'
+    default: ''
 runs:
   using: 'node24'
   main: 'dist/index.js'

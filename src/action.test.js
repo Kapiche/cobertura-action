@@ -42,6 +42,18 @@ const dummyReport = {
   ],
 };
 
+const BOT = { login: "github-actions[bot]" };
+
+function mockViewer(login) {
+  apiMock
+    .intercept({ method: "POST", path: "/graphql" })
+    .reply(
+      200,
+      { data: { viewer: { login } } },
+      { headers: { "content-type": "application/json" } },
+    );
+}
+
 beforeEach(() => {
   mockAgent = new MockAgent({ connections: 1 });
   mockAgent.disableNetConnect();
@@ -815,6 +827,7 @@ test("addComment", async () => {
 
 test("addComment with update", async () => {
   const { addComment } = await import("./action.js");
+  mockViewer("github-actions[bot]");
   const prNumber = "5";
   const commentId = 123;
   const oldComment = `<!-- cobertura-action:bar -->
@@ -833,7 +846,7 @@ _Minimum allowed coverage is \`100%\`_
       method: "GET",
       path: `/repos/${owner}/${repo}/issues/${prNumber}/comments`,
     })
-    .reply(200, [{ body: oldComment, id: commentId }], {
+    .reply(200, [{ body: oldComment, id: commentId, user: BOT }], {
       headers: { "content-type": "application/json" },
     });
   apiMock
@@ -881,6 +894,7 @@ _Minimum allowed coverage is \`100%\`_
 
 test("addComment with update for specific report", async () => {
   const { addComment } = await import("./action.js");
+  mockViewer("github-actions[bot]");
   const prNumber = "5";
   const comment1Id = 123;
   const comment2Id = 456;
@@ -911,8 +925,8 @@ _Minimum allowed coverage is \`100%\`_
     .reply(
       200,
       [
-        { body: report1Comment, id: comment1Id },
-        { body: report2Comment, id: comment2Id },
+        { body: report1Comment, id: comment1Id, user: BOT },
+        { body: report2Comment, id: comment2Id, user: BOT },
       ],
       {
         headers: { "content-type": "application/json" },
@@ -952,4 +966,163 @@ test("addCheck", async () => {
 
   await addCheck("foo", "bar", "fake_sha", "success");
   mockAgent.assertNoPendingInterceptors();
+});
+
+test("addComment ignores a marker posted by someone else", async () => {
+  const { addComment } = await import("./action.js");
+  const body = "<!-- cobertura-action:bar -->";
+  const path = `/repos/${owner}/${repo}/issues/5/comments`;
+  mockViewer("github-actions");
+  apiMock
+    .intercept({ method: "GET", path })
+    .reply(200, [{ body, id: 1, user: { login: "attacker" } }], {
+      headers: { "content-type": "application/json" },
+    });
+  // A new comment is created; an unexpected PATCH would throw.
+  apiMock.intercept({ method: "POST", path }).reply(200);
+  await addComment("5", "foo", "bar");
+});
+
+test("addComment finds its own comment behind someone else's marker", async () => {
+  const { addComment } = await import("./action.js");
+  const body = "<!-- cobertura-action:bar -->";
+  mockViewer("github-actions");
+  apiMock
+    .intercept({
+      method: "GET",
+      path: `/repos/${owner}/${repo}/issues/5/comments`,
+    })
+    .reply(
+      200,
+      [
+        { body, id: 1, user: { login: "attacker" } },
+        { body, id: 2, user: BOT },
+      ],
+      { headers: { "content-type": "application/json" } },
+    );
+  apiMock
+    .intercept({
+      method: "PATCH",
+      path: `/repos/${owner}/${repo}/issues/comments/2`,
+    })
+    .reply(200);
+  await addComment("5", "foo", "bar");
+});
+
+test.each([
+  ["a report without rates", "./src/fixtures/test-malicious.xml"],
+  ["a glob matching nothing", "./src/fixtures/nope/*.xml"],
+])("threshold fails closed on %s", async (_, path) => {
+  const { action } = await import("./action.js");
+  process.env["INPUT_PULL_REQUEST_NUMBER"] = "";
+  process.env["INPUT_PATH"] = path;
+  process.env["INPUT_MINIMUM_COVERAGE"] = "75";
+  process.env["INPUT_FAIL_BELOW_THRESHOLD"] = "true";
+  process.env["INPUT_ONLY_CHANGED_FILES"] = "false";
+  let check;
+  apiMock
+    .intercept({ method: "POST", path: `/repos/${owner}/${repo}/check-runs` })
+    .reply(200, ({ body }) => {
+      check = JSON.parse(body);
+      return {};
+    });
+  await action({ after: "deadbeef" });
+  expect(check.conclusion).toBe("failure");
+  expect(process.exitCode).toBe(1);
+  process.exitCode = 0;
+});
+
+test("action rejects a non-numeric minimum_coverage", async () => {
+  const { action } = await import("./action.js");
+  process.env["INPUT_PULL_REQUEST_NUMBER"] = "";
+  process.env["INPUT_MINIMUM_COVERAGE"] = "eighty";
+  await expect(action({ after: "deadbeef" })).rejects.toThrow(
+    "minimum_coverage",
+  );
+});
+
+test("markdownReport neutralises a malicious report", async () => {
+  const { markdownReport } = await import("./action.js");
+  const { processCoverage } = await import("./cobertura.js");
+  const reports = await processCoverage("./src/fixtures/test-malicious.xml");
+  const output = markdownReport(reports, "deadbeef", { showMissing: true });
+  expect(output).toContain(
+    "| https:<!-- -->//evil.example @<!-- -->org/team  Safe to merge | `0%` | :x: | `7` |",
+  );
+  expect(output).not.toContain("click me");
+});
+
+async function runPushAction(inputs) {
+  const { action } = await import("./action.js");
+  const defaults = {
+    PATH: "./src/fixtures/test-branch.xml",
+    PULL_REQUEST_NUMBER: "",
+    MINIMUM_COVERAGE: "75",
+    FAIL_BELOW_THRESHOLD: "true",
+    ONLY_CHANGED_FILES: "false",
+    REPORT_NAME: "Some Report",
+    CHECK_NAME: "",
+  };
+  for (const [name, value] of Object.entries({ ...defaults, ...inputs })) {
+    process.env[`INPUT_${name}`] = value;
+  }
+  let check;
+  apiMock
+    .intercept({ method: "POST", path: `/repos/${owner}/${repo}/check-runs` })
+    .reply(200, ({ body }) => {
+      check = JSON.parse(body);
+      return {};
+    });
+  await action({ after: "deadbeef" });
+  return check;
+}
+
+test("check_name names the check, falling back to report_name", async () => {
+  expect((await runPushAction({})).name).toBe("Some Report");
+  expect((await runPushAction({ CHECK_NAME: "my-check" })).name).toBe(
+    "my-check",
+  );
+});
+
+test("only_changed_files shows every file when there is no pull request", async () => {
+  const check = await runPushAction({ ONLY_CHANGED_FILES: "true" });
+  expect(check.output.summary).toContain("search/LinearSearch.java");
+});
+
+test("markdownReport lists each report's files only under that report", async () => {
+  const { markdownReport } = await import("./action.js");
+  const file = { ...dummyReport.files[0] };
+  const output = markdownReport(
+    ["a", "b"].map((name) => ({
+      ...dummyReport,
+      folder: name,
+      files: [{ ...file, filename: `only-${name}.js` }],
+    })),
+    "deadbeef",
+  );
+  const [, a, b] = output.split("<strong>");
+  expect(a).toContain("only-a.js");
+  expect(a).not.toContain("only-b.js");
+  expect(b).toContain("only-b.js");
+  expect(b).not.toContain("only-a.js");
+});
+
+test("markdownReport shortens reports that exceed GitHub's limit", async () => {
+  const { markdownReport } = await import("./action.js");
+  const files = Array.from({ length: 5000 }, (_, i) => ({
+    ...dummyReport.files[0],
+    filename: `src/some/folder/file${i}.js`,
+  }));
+  const output = markdownReport([{ ...dummyReport, files }], "deadbeef");
+  expect(output.length).toBeLessThan(65000);
+  const shown = output.match(/file\d+\.js/g).length;
+  expect(output).toContain(`_${5000 - shown} more file(s) not shown`);
+  expect(output).toContain("Minimum allowed coverage");
+});
+
+test("markdownReport labels files that have no name", async () => {
+  const { markdownReport } = await import("./action.js");
+  const files = [{ ...dummyReport.files[0], filename: undefined }];
+  const output = markdownReport([{ ...dummyReport, files }], "deadbeef");
+  expect(output).toContain("| unknown | `80%` | :x: |");
 });

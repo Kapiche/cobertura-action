@@ -1,0 +1,9 @@
+# gitleaks: the default rules, plus this repo's allowlist.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Example token in the @actions/core setSecret docs, bundled into dist/"
+condition = "AND"
+regexes = ['''^abc123xyz456$''']
+paths = ['''^dist/index\.js$''']
