@@ -127,9 +127,10 @@ function missingLines(klass) {
   // Bail if line-rate says fully covered
   if (parseFloat(klass["line-rate"]) >= 1.0) return "";
 
-  const lines = getLines(klass).sort(
-    (a, b) => parseInt(a.number) - parseInt(b.number),
-  );
+  // Line numbers are rendered into markdown, so drop anything that isn't one.
+  const lines = getLines(klass)
+    .filter((line) => /^\d+$/.test(line.number))
+    .sort((a, b) => parseInt(a.number) - parseInt(b.number));
   const statements = lines.map((line) => line.number);
   const misses = lines
     .filter((line) => parseInt(line.hits) < 1)

@@ -70,6 +70,9 @@ export async function action(payload) {
   const minimumCoverage = parseInt(
     core.getInput("minimum_coverage", { required: true }),
   );
+  if (Number.isNaN(minimumCoverage)) {
+    throw new Error("Input minimum_coverage must be an integer");
+  }
   const failBelowThreshold = getOptionalBooleanInput("fail_below_threshold");
   const showClassNames = core.getBooleanInput("show_class_names", {
     required: true,
@@ -119,9 +122,15 @@ export async function action(payload) {
     reportName,
   });
 
-  const belowThreshold = reports.some(
-    (report) => Math.floor(report.total) < minimumCoverage,
-  );
+  if (reports.length === 0) {
+    core.warning(`No coverage reports found matching ${path}`);
+  }
+  // Fail closed: no reports, or a report whose total isn't a number (e.g. a
+  // missing line-rate), does not satisfy the threshold.
+  const meetsThreshold =
+    reports.length > 0 &&
+    reports.every((report) => Math.floor(report.total) >= minimumCoverage);
+  const belowThreshold = !meetsThreshold;
 
   if (pullRequestNumber) {
     await addComment(pullRequestNumber, comment, reportName);
@@ -221,7 +230,8 @@ export function markdownReport(reports, commit, options) {
   const files = [];
   let output = "";
   for (const report of reports) {
-    const folder = reports.length <= 1 ? "" : ` ${report.folder}`;
+    const folder =
+      reports.length <= 1 ? "" : ` ${escapeMarkdown(report.folder)}`;
     for (const file of report.files.filter(
       (file) => filteredFiles == null || filteredFiles.includes(file.filename),
     )) {
@@ -299,6 +309,21 @@ export function markdownReport(reports, commit, options) {
   return output;
 }
 
+// Anyone can post a comment containing our marker, so only a comment written by
+// the identity behind repo_token may be reused.
+async function findOwnComment(client, comments, marker) {
+  const candidates = comments.filter(
+    (c) => typeof c.body === "string" && c.body.includes(marker),
+  );
+  if (candidates.length === 0) return undefined;
+  // GET /user rejects installation tokens such as GITHUB_TOKEN; viewer accepts
+  // every token type.
+  const { viewer } = await client.graphql("query { viewer { login } }");
+  // The [bot] suffix isn't consistently present on GraphQL logins.
+  const logins = [viewer.login, `${viewer.login}[bot]`];
+  return candidates.find((c) => logins.includes(c.user?.login));
+}
+
 export async function addComment(pullRequestNumber, body, reportName) {
   const client = getClient();
   const marker = commentMarker(reportName);
@@ -307,9 +332,7 @@ export async function addComment(pullRequestNumber, body, reportName) {
     issue_number: pullRequestNumber,
     ...github.context.repo,
   });
-  const comment = comments.find(
-    (c) => typeof c.body === "string" && c.body.includes(marker),
-  );
+  const comment = await findOwnComment(client, comments, marker);
   if (comment != null) {
     await client.rest.issues.updateComment({
       comment_id: comment.id,

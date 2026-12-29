@@ -13,15 +13,11 @@ permissions:  # added using https://github.com/step-security/secure-workflows
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.head_ref || github.ref }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   test:
-    permissions:
-      contents: read
-      pull-requests: 'write'
-      checks: 'write'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     strategy:

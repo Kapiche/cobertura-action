@@ -12,6 +12,11 @@ test("escapeMarkdown()", () => {
     // Newlines inside a cell are replaced with a space:
     ["a\nb.py", "a b.py"],
     ["a\r\nb.py", "a b.py"],
+    ["a\rb.py", "a b.py"],
+    // Autolinks, mentions and entities must not be rendered:
+    ["https://x.io/@a", "https:<!-- -->//x.io/@<!-- -->a"],
+    ["www.x.io", "www<!-- -->.x.io"],
+    ["&#64;a", "\\&\\#64;a"],
   ];
 
   strings.forEach((string) => {

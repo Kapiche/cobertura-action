@@ -45,11 +45,12 @@ If files with 100% coverage should be ignored. Defaults to `true`.
 
 ### `minimum_coverage`
 
-The minimum allowed coverage percentage as an integer.
+The minimum allowed coverage percentage as an integer. The action fails if this is not a number.
 
 ### `fail_below_threshold`
 
-Fail the action when the minimum coverage was not met.
+Fail the action when the minimum coverage was not met. This includes when no report
+matches `path`, or when a report has no usable coverage rate.
 
 ### `show_line`
 
